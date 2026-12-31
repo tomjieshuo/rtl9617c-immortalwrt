@@ -91,6 +91,15 @@ jobs:
       with:
         tz: ${{ env.TZ }}
 
+    - name: Prepare firmware verification tools
+      run: |
+        if ! command -v fdtget >/dev/null || ! command -v unsquashfs >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends device-tree-compiler squashfs-tools
+        fi
+        command -v fdtget
+        command -v unsquashfs
+
     - name: 准备源码目录
       run: |
         df -hT "$GITHUB_WORKSPACE"
@@ -695,7 +704,30 @@ jobs:
         prefix=immortalwrt-taurus-generic-$profile
         test -s "$out/$prefix-squashfs-sysupgrade.itb"
         test -s "$out/$prefix-initramfs-recovery.itb"
+        # Upstream Image/Manifest reads TARGET_DIR_ORIG, not the per-device rootfs.
+        # Read the package database from the actual FIT sysupgrade filesystem instead.
         test -s "$out/$prefix.manifest"
+        verify_dir="$(mktemp -d)"
+        trap 'rm -rf "$verify_dir"' EXIT
+        image="$out/$prefix-squashfs-sysupgrade.itb"
+        test "$(fdtget -t s "$image" /images/rootfs-1 type)" = filesystem
+        test "$(fdtget -t s "$image" /images/rootfs-1 compression)" = none
+        pos="$(fdtget -t x "$image" /images/rootfs-1 data-position)"
+        size="$(fdtget -t x "$image" /images/rootfs-1 data-size)"
+        [[ "$pos" =~ ^[0-9a-fA-F]+$ && "$size" =~ ^[0-9a-fA-F]+$ ]]
+        offset=$((16#$pos))
+        length=$((16#$size))
+        test "$length" -gt 0
+        test "$((offset + length))" -le "$(stat -c %s "$image")"
+        dd if="$image" of="$verify_dir/rootfs.squashfs" bs=1M iflag=skip_bytes,count_bytes skip="$offset" count="$length" status=none
+        unsquashfs -s "$verify_dir/rootfs.squashfs"
+        unsquashfs -no-progress -no-xattrs -d "$verify_dir/root" "$verify_dir/rootfs.squashfs" lib/apk/db
+        test -s "$verify_dir/root/lib/apk/db/installed"
+        cp "$out/$prefix.manifest" "$verify_dir/common.manifest"
+        staging_dir/host/bin/apk --root "$verify_dir/root" --keys-dir "$PWD" --no-logfile list --quiet --manifest --no-network --repositories-file /dev/null | sort | sed 's/ / - /' > "$out/$prefix.manifest"
+        test -s "$out/$prefix.manifest"
+        echo 'Voice packages from the actual H10 squashfs:'
+        grep -iE 'fxs|sound-core' "$out/$prefix.manifest" || true
         for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
           grep -E "^$p[[:space:]]" "$out/$prefix.manifest"
         done
@@ -723,6 +755,20 @@ jobs:
         path: pt1500-h10-sip
         if-no-files-found: error
         retention-days: 30
+
+    - name: Preserve built images for validation failure diagnosis (not a release)
+      if: failure() && steps.compile.outputs.status == 'success'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: PT1500-H10-validation-diagnostics
+        path: |
+          bin/targets/taurus/generic/immortalwrt-taurus-generic-youhua_pt1500_h10_2p5g*
+          bin/targets/taurus/generic/profiles.json
+          bin/targets/taurus/generic/config.buildinfo
+          bin/targets/taurus/generic/feeds.buildinfo
+          bin/targets/taurus/generic/version.buildinfo
+        if-no-files-found: error
+        retention-days: 7
 
   publish:
     needs: build

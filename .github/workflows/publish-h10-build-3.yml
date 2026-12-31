@@ -1,0 +1,125 @@
+name: Verify and publish saved PT1500-H10 SIP build 3
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/publish-h10-build-3.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'tomjieshuo/rtl9617c-immortalwrt'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify exact existing artifact and download
+        run: |
+          set -euxo pipefail
+          gh api repos/$GH_REPO/actions/artifacts/18343320107 > metadata.json
+          jq -e '.id == 18343320107 and .workflow_run.id == 52985508449 and .workflow_run.head_sha == "a0bfcd1ce7e72dec2c59258309d0b446bc6ce022" and .name == "PT1500-H10-validation-diagnostics" and .expired == false and .digest == "sha256:fb86809cdd51e0b621b10d75c47e1173035f3db5781db4b929f00fce933dff0f"' metadata.json
+          gh api repos/$GH_REPO/actions/artifacts/18343320107/zip > original.zip
+          echo 'fb86809cdd51e0b621b10d75c47e1173035f3db5781db4b929f00fce933dff0f  original.zip' | sha256sum -c -
+          unzip -q original.zip -d bundle
+          ls -lh bundle
+      - name: Install verifier
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends device-tree-compiler squashfs-tools
+      - name: Verify actual H10 firmware, installed APK DB and voice binaries
+        run: |
+          set -euxo pipefail
+          out=bundle
+          profile=youhua_pt1500_h10_2p5g
+          prefix=immortalwrt-taurus-generic-$profile
+          test -s "$out/$prefix-squashfs-sysupgrade.itb"
+          test -s "$out/$prefix-initramfs-recovery.itb"
+          jq -e --arg p "$profile" '.profiles[$p] != null' "$out/profiles.json"
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          image="$out/$prefix-squashfs-sysupgrade.itb"
+          test "$(fdtget -t s "$image" /images/rootfs-1 type)" = filesystem
+          test "$(fdtget -t s "$image" /images/rootfs-1 compression)" = none
+          pos="$(fdtget -t x "$image" /images/rootfs-1 data-position)"
+          size="$(fdtget -t x "$image" /images/rootfs-1 data-size)"
+          [[ "$pos" =~ ^[0-9a-fA-F]+$ && "$size" =~ ^[0-9a-fA-F]+$ ]]
+          offset=$((16#$pos))
+          length=$((16#$size))
+          test "$length" -gt 0
+          test "$((offset + length))" -le "$(stat -c %s "$image")"
+          dd if="$image" of="$verify_dir/rootfs.squashfs" bs=1M iflag=skip_bytes,count_bytes skip="$offset" count="$length" status=none
+          unsquashfs -s "$verify_dir/rootfs.squashfs"
+          # APK installed DB is text (P: name, V: version). Parse the actual image DB
+          # without invoking apk against an incomplete extracted filesystem.
+          unsquashfs -cat "$verify_dir/rootfs.squashfs" lib/apk/db/installed > "$verify_dir/installed"
+          awk '/^P:/{p=substr($0,3)} /^V:/{if(p!=""){print p " - " substr($0,3); p=""}}' "$verify_dir/installed" | sort > "$out/$prefix.manifest"
+          for binary in fxs-sipd fxs-h248d fxs-bridge; do
+            unsquashfs -cat "$verify_dir/rootfs.squashfs" "usr/bin/$binary" > "$verify_dir/$binary"
+            test -s "$verify_dir/$binary"
+          done
+          unsquashfs -ls "$verify_dir/rootfs.squashfs" > "$verify_dir/files.txt"
+          grep -E '/rtl9617c-fxs\.ko(\.(gz|xz|zst))?$' "$verify_dir/files.txt"
+          test -s "$out/$prefix.manifest"
+          echo 'Voice packages from the actual H10 squashfs:'
+          grep -iE 'fxs|sound-core' "$out/$prefix.manifest" || true
+          for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+            grep -E "^$p[[:space:]]" "$out/$prefix.manifest"
+          done
+          cat > "$out/sources.txt" <<'EOF'
+          immortalwrt a0bfcd1ce7e72dec2c59258309d0b446bc6ce022
+          upstream-base 0d78d9f6bc34356bd9387fb9bc8a23845d0d7b03
+          packages 9ddb1c06073b538b9a11f696840e1b675aa3b03f
+          fxs 1f995551389b41977a4453e193170bc948d6a406
+          toys c99f6fc2483d2eeb0ddbe014b9391a733682df81
+          source-run https://github.com/tomjieshuo/rtl9617c-immortalwrt/actions/runs/52985508449
+          source-artifact-sha256 fb86809cdd51e0b621b10d75c47e1173035f3db5781db4b929f00fce933dff0f
+          EOF
+          cd "$out"
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: PT1500-H10-SIP
+          path: bundle
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: verify
+    if: github.repository == 'tomjieshuo/rtl9617c-immortalwrt'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PT1500-H10-SIP
+          path: bundle
+      - name: Publish verified firmware
+        run: |
+          set -euxo pipefail
+          cd bundle
+          sha256sum -c SHA256SUMS
+          for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+            grep -E "^$p[[:space:]]" immortalwrt-taurus-generic-youhua_pt1500_h10_2p5g.manifest
+          done
+          zip -q -r ../PT1500-H10-SIP-firmware.zip .
+          cd ..
+          sha256sum PT1500-H10-SIP-firmware.zip > PT1500-H10-SIP-firmware.zip.sha256
+          cat > release-notes.md <<'EOF'
+          Youhua PT1500-H10 2.5G (RTL9617C) only. ImmortalWrt Linux 6.18.
+
+          FXS, SIP (fxs-sipd), H.248 and LuCI verified in the actual sysupgrade squashfs. Only one voice service can be enabled at a time. SIP supports IPv4 UDP, G.711 and Digest MD5; not TLS/SRTP/IMS AKA.
+
+          Contains sysupgrade, initramfs recovery, buildinfo, actual device manifest, source references and SHA256SUMS. No device-specific factory data. Not hardware-tested; confirm board and flash layout and back up stock data first.
+
+          Build: https://github.com/tomjieshuo/rtl9617c-immortalwrt/actions/runs/52985508449
+          EOF
+          gh release create pt1500-h10-sip-3-1 --target a0bfcd1ce7e72dec2c59258309d0b446bc6ce022 --prerelease --title 'PT1500-H10 | SIP + H.248 | ImmortalWrt 6.18' --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256

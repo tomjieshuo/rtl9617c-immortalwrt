@@ -120,6 +120,6 @@ jobs:
 
           Contains sysupgrade, initramfs recovery, buildinfo, actual device manifest, source references and SHA256SUMS. No device-specific factory data. Not hardware-tested; confirm board and flash layout and back up stock data first.
 
-          Build: https://github.com/tomjieshuo/rtl9617c-immortalwrt/actions/runs/52985508449
+          Build: https://github.com/tomjieshuo/rtl9617c-immortalwrt/actions/runs/52985508449 (source commit a0bfcd1ce7e72dec2c59258309d0b446bc6ce022; release tag points to publishing workflow commit only).
           EOF
-          gh release create pt1500-h10-sip-3-1 --target a0bfcd1ce7e72dec2c59258309d0b446bc6ce022 --prerelease --title 'PT1500-H10 | SIP + H.248 | ImmortalWrt 6.18' --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256
+          gh release create pt1500-h10-sip-3-1 --target "$GITHUB_SHA" --prerelease --title 'PT1500-H10 | SIP + H.248 | ImmortalWrt 6.18' --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256

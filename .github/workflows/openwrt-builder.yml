@@ -114,6 +114,9 @@ jobs:
         chmod +x "$DIY_P1_SH"
         cd openwrt
         "$GITHUB_WORKSPACE/$DIY_P1_SH"
+        # SIP must be part of the H10 per-device rootfs package group.
+        sed -i 's/rtl9617c-fxs-h248 luci-app-rtl9617c-fxs/rtl9617c-fxs-h248 rtl9617c-fxs-sip luci-app-rtl9617c-fxs/' target/linux/taurus/image/Makefile
+        grep -F 'rtl9617c-fxs-h248 rtl9617c-fxs-sip luci-app-rtl9617c-fxs' target/linux/taurus/image/Makefile
 
     - name: Update feeds
       env:
@@ -218,7 +221,7 @@ jobs:
         OPT_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         OPT_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         OPT_WIREGUARD: ${{ github.event.inputs.wireguard || 'false' }}
-        EXTRA_PACKAGES: rtl9617c-fxs-sip
+        EXTRA_PACKAGES: ''
         OPTIONAL_PACKAGES_FILE: ${{ runner.temp }}/optional-packages.txt
       run: |
         cd openwrt
@@ -594,6 +597,17 @@ jobs:
     # 与机型（TARGET_DEVICE）无关：an7581 和 an7583 用的是同一套
     # aarch64_cortex-a53 / musl / gcc-14.4.0 工具链。实测两个 config 的
     # CONFIG_GCC_VERSION / BINUTILS_VERSION / LIBC / TARGET_SUFFIX 完全一致。
+    - name: Verify selected H10 voice packages before compilation
+      run: |
+        set -euxo pipefail
+        cd openwrt
+        grep -Fx 'CONFIG_TARGET_DEVICE_taurus_generic_DEVICE_youhua_pt1500_h10_2p5g=y' .config
+        grep -Fx 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' .config
+        grep -F 'rtl9617c-fxs-h248 rtl9617c-fxs-sip luci-app-rtl9617c-fxs' target/linux/taurus/image/Makefile
+        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+          grep -E "^CONFIG_PACKAGE_${p}=[ym]$" .config
+        done
+
     - name: Download package
       id: package
       run: |
@@ -686,7 +700,7 @@ jobs:
           grep -E "^$p[[:space:]]" "$out/$prefix.manifest"
         done
         grep -Fx 'CONFIG_TARGET_DEVICE_taurus_generic_DEVICE_youhua_pt1500_h10_2p5g=y' .config
-        grep -Fx 'CONFIG_PACKAGE_rtl9617c-fxs-sip=y' .config
+        grep -E '^CONFIG_PACKAGE_rtl9617c-fxs-sip=[ym]$' .config
         mkdir -p "$GITHUB_WORKSPACE/pt1500-h10-sip"
         dest="$GITHUB_WORKSPACE/pt1500-h10-sip"
         cp "$out/$prefix-squashfs-sysupgrade.itb" "$out/$prefix-initramfs-recovery.itb" "$out/$prefix.manifest" "$out/config.buildinfo" "$out/feeds.buildinfo" "$out/profiles.json" "$out/version.buildinfo" "$dest/"

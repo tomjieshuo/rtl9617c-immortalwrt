@@ -721,10 +721,16 @@ jobs:
         test "$((offset + length))" -le "$(stat -c %s "$image")"
         dd if="$image" of="$verify_dir/rootfs.squashfs" bs=1M iflag=skip_bytes,count_bytes skip="$offset" count="$length" status=none
         unsquashfs -s "$verify_dir/rootfs.squashfs"
-        unsquashfs -no-progress -no-xattrs -d "$verify_dir/root" "$verify_dir/rootfs.squashfs" lib/apk/db
-        test -s "$verify_dir/root/lib/apk/db/installed"
-        cp "$out/$prefix.manifest" "$verify_dir/common.manifest"
-        staging_dir/host/bin/apk --root "$verify_dir/root" --keys-dir "$PWD" --no-logfile list --quiet --manifest --no-network --repositories-file /dev/null | sort | sed 's/ / - /' > "$out/$prefix.manifest"
+        # APK installed DB is text (P: name, V: version). Parse the actual image DB
+        # without invoking apk against an incomplete extracted filesystem.
+        unsquashfs -cat "$verify_dir/rootfs.squashfs" lib/apk/db/installed > "$verify_dir/installed"
+        awk '/^P:/{p=substr($0,3)} /^V:/{if(p!=""){print p " - " substr($0,3); p=""}}' "$verify_dir/installed" | sort > "$out/$prefix.manifest"
+        for binary in fxs-sipd fxs-h248d fxs-bridge; do
+          unsquashfs -cat "$verify_dir/rootfs.squashfs" "usr/bin/$binary" > "$verify_dir/$binary"
+          test -s "$verify_dir/$binary"
+        done
+        unsquashfs -ls "$verify_dir/rootfs.squashfs" > "$verify_dir/files.txt"
+        grep -E '/rtl9617c-fxs\.ko(\.(gz|xz|zst))?$' "$verify_dir/files.txt"
         test -s "$out/$prefix.manifest"
         echo 'Voice packages from the actual H10 squashfs:'
         grep -iE 'fxs|sound-core' "$out/$prefix.manifest" || true

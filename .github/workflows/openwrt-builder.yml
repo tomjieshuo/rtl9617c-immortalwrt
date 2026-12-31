@@ -1,177 +1,7 @@
-#
-# RTL9617C 源码仓库自动编译流水线（基于 P3TERX/Actions-OpenWrt 模板改造）
-#
-# 本 workflow 运行在 crysister/rtl9617c-immortalwrt 源码仓库内：
-#   - 任意分支 push 自动编译当前提交（使用提交里的 configs/ 与 diy-part*.sh）
-#   - 也支持 Actions 页面 workflow_dispatch 手动选择机型和参数
-#   - 编译产物上传 Artifact，并按配置发布到本仓库 Release
-#
-# This is free software, licensed under the MIT License.
-#
-
-name: Realtek Taurus ImmortalWrt Builder
-
+# PT1500-H10 (RTL9617C) SIP build; derived from upstream builder at 0d78d9f.
+name: PT1500-H10 SIP firmware
 on:
-  push:
-    branches:
-      - '**'
-  repository_dispatch:
   workflow_dispatch:
-    inputs:
-      soc:
-        description: 'SoC 平台'
-        required: true
-        default: 'taurus'
-        type: choice
-        options:
-          - taurus
-      profile:
-        description: '机型（常用机型直接选；all=全部机型）'
-        required: true
-        default: 'youhua_pt1500_h10_2p5g'
-        type: choice
-        options:
-          # ---- taurus (RTL9617C / RTL9615C / RTL9607DM) ----
-          - youhua_pt1500_h10_2p5g
-          - youhua_pt1500_h01_2p5g
-          - youhua_pt1570_h10_cu_2p5g
-          - youhua_pt1570_h10_ct_2p5g
-          - tianyi_tyfza1_2p5g
-          - tianyi_tyfca1_2p5g
-          - youhua_pt1570_r10_4ge
-          - tianyi_tyfza1_4ge
-          - tianyi_tyfza1_2p5g_asic
-          - tianyi_tyfza1_4ge_asic
-          # ---- 全部 ----
-          - all
-      profile_custom:
-        description: '机型（自定义，填了则覆盖上面的选择；一般留空）'
-        required: false
-        default: ''
-      config_file:
-        description: '使用的配置文件（一般留 auto）'
-        required: false
-        default: 'auto'
-      upload_release:
-        description: '发布到 Release'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
-      reuse_toolchain:
-        description: '复用工具链（工具链没变就直接沿用缓存，省 20~40 分钟）'
-        required: true
-        default: 'true'
-        type: choice
-        options:
-          - 'true'
-          - 'false'
-      enable_ccache:
-        description: '启用 ccache + sccache 编译器缓存（大幅加速二次编译）'
-        required: false
-        default: true
-        type: boolean
-      use_rust_prebuilt:
-        description: '使用 ImmortalWrt 预编译 Rust 工具链（避免每次源码编译 LLVM 耗时 ~114 分钟）'
-        required: false
-        default: true
-        type: boolean
-      openclash:
-        description: '可选插件：OpenClash（自动切换 dnsmasq-full，首次编译较慢）'
-        required: false
-        default: false
-        type: boolean
-      passwall2:
-        description: '可选插件：PassWall 2（拉取 openwrt-passwall2 + passwall-packages）'
-        required: false
-        default: false
-        type: boolean
-      mosdns:
-        description: '可选插件：MosDNS（拉取 sbwml mosdns + luci-app-mosdns + geo2txt，自动替换 feeds 同名包）'
-        required: false
-        default: false
-        type: boolean
-      lucky:
-        description: '可选插件：Lucky（DDNS / 反向代理）'
-        required: false
-        default: false
-        type: boolean
-      wireguard:
-        description: '可选插件：WireGuard（wireguard-tools + luci-proto-wireguard）'
-        required: false
-        default: false
-        type: boolean
-      extra_packages:
-        description: '额外编译的 package（空格或逗号分隔，如 luci-app-ttyd kmod-usb-storage；插件请优先用上面的勾选项）'
-        required: false
-        default: ''
-        type: string
-      rtl9617c_pon:
-        description: '9617c 组件：PON 控制套件（rtl9617c-pon-control + luci-app-rtl9617c-pon）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_pe:
-        description: '9617c 组件：PE 双核协处理器（rtl9617c-pe-offload + luci-app-rtl9617c-pe）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_qos_v2:
-        description: '9617c 组件：QoS v2 智能硬件流控（luci-app-rtl9617c-qos-v2）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_qos_v1:
-        description: '9617c 组件：旧版 QoS v1（与 QoS v2 互斥）'
-        required: false
-        default: false
-        type: boolean
-      rtl9617c_iptv_v2:
-        description: '9617c 组件：IPTV v2 融合套件（luci-app-rtl9617c-iptv-v2）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_multiwan:
-        description: '9617c 组件：多宽带业务总控（luci-app-rtl9617c-multiwan）'
-        required: false
-        default: false
-        type: boolean
-      rtl9617c_status_temp:
-        description: '9617c 组件：状态页温度挂件（依赖 PON 组件）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_fttr:
-        description: '9617c 组件：FTTR 控制中心（仅天邑 TYFZA1 机型生效）'
-        required: false
-        default: true
-        type: boolean
-      rtl9617c_fxs:
-        description: '9617c 组件：FXS 电话口 / H.248（仅带电话口的机型生效）'
-        required: false
-        default: true
-        type: boolean
-
-# =========================================================
-# 机型表（与上面 profile 下拉的 options 一一对应，改机型时两处一起改）
-#
-#   taurus/generic（10 个）:
-#     youhua_pt1500_h10_2p5g    （友华 PT1500-H10 2.5G，含原生 FXS 电话口）
-#     youhua_pt1500_h01_2p5g    （友华 PT1500-H01 2.5G，无电话口）
-#     youhua_pt1570_h10_cu_2p5g （友华 PT1570-H10-CU 2.5G，Wi-Fi 6 + WFO + FXS）
-#     youhua_pt1570_h10_ct_2p5g （友华 PT1570-H10-CT 2.5G，Wi-Fi 6 + WFO + FXS）
-#     tianyi_tyfza1_2p5g        （天邑 TYFZA1 2.5G FPGA，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfca1_2p5g        （天邑 TYFCA1 2.5G GPON ONT / RTL9607DM，Wi-Fi 6）
-#     youhua_pt1570_r10_4ge     （友华 PT1570-R10 4GE，Wi-Fi 6 + WFO）
-#     tianyi_tyfza1_4ge         （天邑 TYFZA1 4GE FPGA 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfza1_2p5g_asic   （天邑 TYFZA1 2.5G ASIC / UMM1001M 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#     tianyi_tyfza1_4ge_asic    （天邑 TYFZA1 4GE ASIC / UMM1001M 版，Wi-Fi 6 + WFO + FXS + FTTR）
-#
-# ⚠ 上游新增机型时，这里、profile.options 和下面的 ALLOWED 都要补，
-#   否则下拉里选不到 / 校验会被拒。
-# =========================================================
 
 env:
   BUILD_ROOT: /workdir
@@ -185,18 +15,18 @@ env:
   DIY_P1_SH: diy-part1.sh
   DIY_P2_SH: diy-part2.sh
 
-  SOC: ${{ github.event.inputs.soc || 'taurus' }}
+  SOC: taurus
   # 机型：下拉选择优先，profile_custom 填了则覆盖（用于 all 之外的临时机型）
-  PROFILE: ${{ github.event.inputs.profile_custom || github.event.inputs.profile || 'youhua_pt1500_h10_2p5g' }}
-  CONFIG_NAME: ${{ github.event.inputs.config_file || 'auto' }}
+  PROFILE: youhua_pt1500_h10_2p5g
+  CONFIG_NAME: auto
 
   UPLOAD_BIN_DIR: false
   UPLOAD_FIRMWARE: true
-  UPLOAD_RELEASE: ${{ github.event.inputs.upload_release || 'true' }}
+  UPLOAD_RELEASE: 'false'
   # 复用工具链：true = 工具链没变就吃缓存（默认）；false = 忽略缓存强制重编工具链
-  REUSE_TOOLCHAIN: ${{ github.event.inputs.reuse_toolchain || 'true' }}
-  ENABLE_CCACHE: ${{ github.event.inputs.enable_ccache || 'true' }}
-  USE_RUST_PREBUILT: ${{ github.event.inputs.use_rust_prebuilt || 'true' }}
+  REUSE_TOOLCHAIN: 'false'
+  ENABLE_CCACHE: 'false'
+  USE_RUST_PREBUILT: 'true'
 
   TZ: Asia/Shanghai
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -205,17 +35,19 @@ env:
 # GITHUB_TOKEN 权限显式声明：本仓库默认是 read（新建仓库的 GitHub 默认值），
 # 不写这一段的话 release 上传会报 Resource not accessible by integration。
 permissions:
-  contents: write   # 建 release / 传 assets / 打 tag
-  actions: write    # 删除旧 workflow run
+  contents: read
 jobs:
   build:
     # ponwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
     # 22.04 的 gcc-11 / python3.10 编 6.18 内核与新版 host 工具时会踩坑
     runs-on: ubuntu-24.04
+    timeout-minutes: 350
 
     steps:
     - name: Checkout
-      uses: actions/checkout@main
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
 
     - name: 环境自检
       run: |
@@ -275,8 +107,8 @@ jobs:
         ADD_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
         ADD_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         ADD_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
-        ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'true' }}
-        ADD_FXS: ${{ github.event.inputs.rtl9617c_fxs || 'true' }}
+        ADD_FTTR: 'false'
+        ADD_FXS: 'true'
       run: |
         [ -n "$FEEDS_CONF" ] && [ -e "$FEEDS_CONF" ] && mv "$FEEDS_CONF" openwrt/feeds.conf.default
         chmod +x "$DIY_P1_SH"
@@ -288,11 +120,19 @@ jobs:
         ADD_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
       run: |
         cd openwrt
+        sed -i 's|^src-git rtl9617c .*|src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git^9ddb1c06073b538b9a11f696840e1b675aa3b03f|' feeds.conf.default
+        sed -i 's|^src-git rtl9617c_toys .*|src-git rtl9617c_toys https://github.com/crysister/rtl9617c-toys.git^c99f6fc2483d2eeb0ddbe014b9391a733682df81|' feeds.conf.default
         ./scripts/feeds update -a
+        test "$(git -C feeds/rtl9617c rev-parse HEAD)" = 9ddb1c06073b538b9a11f696840e1b675aa3b03f
+        test "$(git -C feeds/rtl9617c_toys rev-parse HEAD)" = c99f6fc2483d2eeb0ddbe014b9391a733682df81
         NEED_REINDEX=false
         # crysister/rtl9617c-packages 以 git submodule 聚合 10 个子仓库，确保递归拉齐
         if [ -f feeds/rtl9617c/.gitmodules ]; then
           (cd feeds/rtl9617c && git submodule update --init --recursive)
+          git -C feeds/rtl9617c/rtl9617c-fxs fetch --depth=1 origin 1f995551389b41977a4453e193170bc948d6a406
+          git -C feeds/rtl9617c/rtl9617c-fxs checkout --detach 1f995551389b41977a4453e193170bc948d6a406
+          test "$(git -C feeds/rtl9617c/rtl9617c-fxs rev-parse HEAD)" = 1f995551389b41977a4453e193170bc948d6a406
+          test -f feeds/rtl9617c/rtl9617c-fxs/rtl9617c-fxs-sip/Makefile
           NEED_REINDEX=true
         fi
         # 启用 sbwml/luci-app-mosdns 时，移除上游 feeds 中自带 /etc/init.d/mosdns 的同名 mosdns，
@@ -378,7 +218,7 @@ jobs:
         OPT_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         OPT_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         OPT_WIREGUARD: ${{ github.event.inputs.wireguard || 'false' }}
-        EXTRA_PACKAGES: ${{ github.event.inputs.extra_packages || '' }}
+        EXTRA_PACKAGES: rtl9617c-fxs-sip
         OPTIONAL_PACKAGES_FILE: ${{ runner.temp }}/optional-packages.txt
       run: |
         cd openwrt
@@ -629,7 +469,7 @@ jobs:
     # =========================================================
     - name: 校验关键包
       env:
-        ADD_FTTR: ${{ github.event.inputs.rtl9617c_fttr || 'true' }}
+        ADD_FTTR: 'false'
       run: |
         LIST="${{ github.workspace }}/.github/required-packages.txt"
         if [ ! -f "$LIST" ]; then
@@ -754,281 +594,6 @@ jobs:
     # 与机型（TARGET_DEVICE）无关：an7581 和 an7583 用的是同一套
     # aarch64_cortex-a53 / musl / gcc-14.4.0 工具链。实测两个 config 的
     # CONFIG_GCC_VERSION / BINUTILS_VERSION / LIBC / TARGET_SUFFIX 完全一致。
-    #
-    # 所以 key 用「工具链指纹」而不是 run_id：
-    #   指纹不变 → 直接命中缓存 → 跳过工具链和 tools 的编译（省 20~40 分钟）
-    #   指纹变了 → 落空 → 正常编译，编完把新的存回去
-    #
-    # 缓存内容 = 三块（缺一不可）：
-    #   staging_dir/host                         tools/ 的 stamp 在这里
-    #   staging_dir/toolchain-*                 工具链本体 + .gcc_final_installed 戳
-    #   build_dir/toolchain-*                   工具链中间产物
-    # stamp 跟着缓存一起回来，make 就认为工具链已完成，不会重编。
-    # =========================================================
-
-    - name: 计算工具链指纹
-      id: tc
-      run: |
-        # 必须用共用脚本 —— Toolchain Builder 也用同一份，
-        # 两边算法一旦分叉，cache key 就对不上，工具链永远命中不了。
-        bash "$GITHUB_WORKSPACE/.github/scripts/toolchain-fingerprint.sh" /workdir/openwrt
-
-    - name: 恢复工具链缓存
-      id: tc_cache
-      if: env.REUSE_TOOLCHAIN == 'true'
-      # v5 = Node 24 运行时。v4 跑在 Node 20 上，而 Node 20 已被 GitHub 弃用，
-      # 会被强制降级到 24 执行并每步打警告。本仓库统一钉 v5，不写 @main
-      # （main 已迁到 v6 的 ESM 实现，引用会漂移、不可复现）。
-      uses: actions/cache/restore@v5
-      with:
-        # 四块一起存：
-        #   staging_dir/host      ← tools 装出来的宿主工具（ccache/gcc 包装等）
-        #   staging_dir/toolchain-* ← 交叉工具链产物 + stamp
-        #   build_dir/toolchain-*  ← 工具链编译目录（含 .built 戳记）
-        #   build_dir/host         ← tools 编译目录（含 .built 戳记）★ v2 新增
-        #
-        # 为什么必须带 build_dir/host：tools 的「已编译」判定只看
-        # build_dir/host/<pkg>/.built。只恢复 staging_dir/host 而没有戳记，
-        # make 会把 30 多个 tools 全部重编（实测 19.9 分钟），
-        # 编完刷新 staging_dir/host/stamp/.tools_compile_* →
-        # 而 toolchain/compile 依赖 $(tools/stamp-compile) → 工具链被判为要重编
-        # （实测又 26.2 分钟）。也就是说少了 build_dir/host，
-        # 「工具链缓存命中」其实是假的，白烧 46 分钟。
-        path: |
-          staging_dir/host
-          staging_dir/toolchain-*
-          build_dir/toolchain-*
-          build_dir/host
-        # v4 纳入了 ccache / 预编译 Rust / sccache 工具指纹，刻意不兜底到 v3，
-        # 避免把旧版 feeds/packages/lang/rust 宿主工具混进预编译 Rust 环境。
-        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
-
-    - name: 计算下载与 hostpkg 缓存 key
-      id: dlkey
-      run: |
-        # 不用 ${{ hashFiles('openwrt/.config') }}：源码在 /workdir，
-        # workspace 里只有一个符号链接，hashFiles 走软链不可靠，可能返回空串
-        # → key 退化成 "dl-"，所有配置共用一个缓存。
-        #
-        # ⚠ 也不能直接 md5sum 整个 .config。
-        #   make defconfig 会给 feeds 里每个包都写一行
-        #   「# CONFIG_PACKAGE_xxx is not set」，而 feeds 每天从上游拉新、包会增删，
-        #   这一行也跟着增删 → 哈希漂移 → key 每次构建都不一样。
-        #   只取「真正生效的设置」（非注释、非空行）即可：上游增删包不影响 key，
-        #   只有自己加减包或改目标平台时才换 key。
-        # ⚠ sort 必须锁 LC_ALL=C（防止不同 locale 导致顺序与 md5 漂移）。
-        H=$(LC_ALL=C grep -vE '^[[:space:]]*#|^[[:space:]]*$' /workdir/openwrt/.config \
-            | LC_ALL=C sort | md5sum | cut -c1-16)
-        # 纳入 feeds 实际源码版本（git HEAD、submodule、*.index）与主树 HostBuild 包定义，
-        # 避免仅哈希 feeds.conf.default 导致上游宿主包更新后仍命中旧 hostpkg 并被 +6h 戳记跳过重编。
-        FEEDS_H=$(
-          {
-            md5sum /workdir/openwrt/feeds.conf.default
-            for d in /workdir/openwrt/feeds/*; do
-              [ -d "$d" ] || continue
-              name=$(basename "$d")
-              # 仅哈希独立 git 仓库（feeds/*.tmp、feeds/base 等非 git 目录若用
-              # rev-parse --is-inside-work-tree 会向上穿透到主仓库 HEAD，导致每次
-              # 改主仓库驱动/DTS 都让 hostpkg-v2 误失效）。
-              if [ -e "$d/.git" ]; then
-                printf 'git:%s:%s\n' "$name" "$(git -C "$d" rev-parse HEAD)"
-                git -C "$d" submodule status --recursive 2>/dev/null \
-                  | awk -v n="$name" '{gsub(/^[ +U-]/, "", $1); printf "sub:%s:%s:%s\n", n, $2, $1}'
-              fi
-            done
-            if ls /workdir/openwrt/feeds/*.index >/dev/null 2>&1; then
-              printf 'idx:%s\n' "$(LC_ALL=C sort /workdir/openwrt/feeds/*.index | md5sum | cut -d' ' -f1)"
-            fi
-            if [ -f /workdir/openwrt/include/host-build.mk ]; then
-              md5sum /workdir/openwrt/include/host-build.mk
-            fi
-            HOST_DIRS=$(grep -rlZ 'HostBuild' /workdir/openwrt/package 2>/dev/null \
-              | xargs -0r dirname | LC_ALL=C sort -u || true)
-            if [ -n "$HOST_DIRS" ]; then
-              while IFS= read -r dir; do
-                if [ -d "$dir" ]; then
-                  find "$dir" -type f ! -path '*/.*' -print0
-                fi
-              done <<< "$HOST_DIRS" | LC_ALL=C sort -z | xargs -0r md5sum
-            fi
-          } | LC_ALL=C sort | md5sum | cut -c1-16
-        )
-        echo "hash=$H" >> "$GITHUB_OUTPUT"
-        echo "feeds_hash=$FEEDS_H" >> "$GITHUB_OUTPUT"
-        echo "hostpkg_hash=${FEEDS_H}-${H}" >> "$GITHUB_OUTPUT"
-        echo "下载缓存 key: dl-$H"
-        echo "hostpkg 缓存 key: hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${FEEDS_H}-${H}"
-
-    - name: 恢复 hostpkg 宿主包缓存
-      id: hostpkg_cache
-      if: env.REUSE_TOOLCHAIN == 'true'
-      uses: actions/cache/restore@v5
-      with:
-        path: |
-          staging_dir/hostpkg
-          build_dir/hostpkg
-        key: hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${{ steps.dlkey.outputs.feeds_hash }}-${{ steps.dlkey.outputs.hash }}
-        # 兜底仅限同一 feeds_hash（同版本 feeds 跨机型/配置复用），
-        # 上游 feeds 或主树 HostBuild 包更新时强制失效重建，避免被 +6h 戳记跳过。
-        restore-keys: |
-          hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${{ steps.dlkey.outputs.feeds_hash }}-
-
-    - name: 恢复 ccache 缓存
-      id: ccache_restore
-      if: env.ENABLE_CCACHE == 'true'
-      uses: actions/cache/restore@v5
-      with:
-        path: .ccache
-        key: ccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-        restore-keys: |
-          ccache-v1-${{ env.PROFILE }}-
-          ccache-v1-
-
-    - name: 恢复 sccache 缓存
-      id: sccache_restore
-      if: env.ENABLE_CCACHE == 'true' && env.USE_RUST_PREBUILT == 'true'
-      uses: actions/cache/restore@v5
-      with:
-        path: .sccache
-        key: sccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-        restore-keys: |
-          sccache-v1-${{ env.PROFILE }}-
-          sccache-v1-
-
-    - name: 恢复下载目录缓存
-      id: dl_cache
-      uses: actions/cache/restore@v5
-      with:
-        # dl/ 里全是上游的源码 tar 包。命中时省下 make download 的 2~4 分钟
-        # （实测 2.1 / 4.3 分钟），网络差的时候更值。
-        #
-        # key 用「生效设置」的哈希：
-        #   · 上游 feeds 增删包（只影响注释行）不会让它变 → 命中率稳定
-        #   · 自己加减包 / 换目标 → key 变，重新下载并重建缓存
-        #   · 拆成 restore + save 两步，使 Save dl cache 在 Prune old Actions caches
-        #     之前完成，避免 Post 阶段写入新 dl 顶破 10 GB 配额挤掉 toolchain 缓存。
-        path: dl
-        key: dl-${{ steps.dlkey.outputs.hash }}
-        restore-keys: |
-          dl-
-
-    - name: 修正缓存恢复出来的时间戳
-      # 源码是本次刚 clone 的（mtime = 现在），而缓存里的戳记 mtime 是几天前。
-      # make 按「prereq 比 target 新就重编」判断，于是会认为源码更新过 → 全部重编。
-      #
-      # 分两批 touch：
-      #   第 1 批 普通文件（源码/对象文件）      → 现在
-      #   第 2 批 戳记（stamp/、.built、.prepared…）→ 未来（now + 6h）
-      #
-      # ★ 第 2 批必须推到「未来」，不是「现在」。原因：
-      #
-      #     tools/Makefile:
-      #       $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build
-      #     toolchain/Makefile:
-      #       $(curdir)//compile = $(STAGING_DIR)/.prepared $(TOOLCHAIN_DIR)/info.mk $(tools/stamp-compile)
-      #
-      #   tmp/ 不在缓存里，每次 make 都新建，tmp/.build 的 mtime = 本次构建开始时刻，
-      #   永远比 touch 到「现在」的 .prepared 新 → .prepared 规则重跑 →
-      #   $(curdir)//compile 的 prereq 变新 → 判定工具链要重编（实测 26.4 分钟）。
-      #   2026-11-10 run 42821007026 就是这样：日志里「Cache hit 1148MB」之后
-      #   照样跑了 toolchain/gcc/initial + final 共 22 分钟。
-      #
-      #   把 .prepared 推到 now+6h 之后，它永远比 tmp/.build 新，这条链就断了。
-      #   6 小时是安全余量：实测整条构建最长 3h12m（run 42821007026）。
-      #
-      # ★ 第 2 批必须用同一个**绝对**时间，不能分几次 `touch -d now+X`。
-      #   否则 .prepared 可能比 .gcc_final_installed 晚几微秒 → 又触发重编。
-      #   make 只在 prereq **严格更新** 时才重编，时间完全相同是安全的。
-      #
-      # 用 cache-matched-key 而不是 cache-hit：restore-keys 前缀命中时
-      # cache-hit 是 'false'，但确实恢复了东西，也需要 touch。
-      if: env.REUSE_TOOLCHAIN == 'true' && (steps.tc_cache.outputs.cache-matched-key != '' || steps.hostpkg_cache.outputs.cache-matched-key != '')
-      run: |
-        cd /workdir/openwrt
-        DIRS=""
-        if [ -n "${{ steps.tc_cache.outputs.cache-matched-key }}" ]; then
-          DIRS="$DIRS staging_dir/host build_dir/host"
-          for d in staging_dir/toolchain-* build_dir/toolchain-*; do [ -d "$d" ] && DIRS="$DIRS $d"; done
-        fi
-        if [ -n "${{ steps.hostpkg_cache.outputs.cache-matched-key }}" ]; then
-          for d in staging_dir/hostpkg build_dir/hostpkg; do [ -d "$d" ] && DIRS="$DIRS $d"; done
-        fi
-
-        FUT=$(date -d 'now + 6 hours' '+%Y-%m-%d %H:%M:%S')
-        echo "戳记统一推到: ${FUT} (DIRS=${DIRS})"
-
-        echo "--- touch 前 ---"
-        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
-
-        # 第 1 批：非戳记文件 → 现在
-        find $DIRS -type f \
-          ! -path '*/stamp/*' ! -name '.built*' ! -name '.configured*' \
-          ! -name '.prepared*' ! -name '.installed*' \
-          -exec touch -h {} + 2>/dev/null || true
-
-        # 第 2 批：戳记 → 未来同一个时刻
-        find $DIRS \( -path '*/stamp/*' -o -name '.built*' -o -name '.configured*' \
-             -o -name '.prepared*' -o -name '.installed*' \) \
-          -exec touch -h -d "$FUT" {} + 2>/dev/null || true
-
-        # staging_dir/.prepared 不在 DIRS 里（DIRS 只有 staging_dir/host/*），单独补。
-        # 它正是 tools/Makefile 里 $(STAGING_DIR)/.prepared: $(TMP_DIR)/.build 的目标。
-        for f in staging_dir/.prepared staging_dir/host/.prepared staging_dir/hostpkg/.prepared; do
-          if [ -e "$f" ]; then
-            touch -h -d "$FUT" "$f"
-            echo "✅ 已推到未来: $f"
-          fi
-        done
-
-        echo "--- touch 后 ---"
-        ls -ld --time-style=+%F_%T staging_dir/host/stamp/.tools_compile_* 2>/dev/null | head -3 || true
-        ls -ld --time-style=+%F_%T staging_dir/.prepared 2>/dev/null || true
-        echo "✅ tools 戳记: $(ls staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l) 个"
-        echo "✅ host 编译戳记: $(find build_dir/host -name '.built' 2>/dev/null | wc -l) 个"
-        echo "✅ hostpkg 编译戳记: $(find build_dir/hostpkg -name '.built' 2>/dev/null | wc -l) 个"
-        echo "✅ 工具链完成戳: $(ls staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null | wc -l) 个"
-
-    - name: 工具链与缓存复用结果
-      run: |
-        KEY="toolchain-v4-${{ steps.tc.outputs.fingerprint }}"
-        MATCHED="${{ steps.tc_cache.outputs.cache-matched-key }}"
-        HIT="${{ steps.tc_cache.outputs.cache-hit }}"
-        TOOLS_STAMP=$(ls /workdir/openwrt/staging_dir/host/stamp/.tools_compile_* 2>/dev/null | wc -l)
-
-        if [ "$REUSE_TOOLCHAIN" != "true" ]; then
-          echo "::notice::已选择「不复用工具链」，本次将从头编译工具链（会慢 20~40 分钟）"
-          STATE="不复用（手动关闭）"
-        elif [ -z "$MATCHED" ]; then
-          echo "::warning::工具链缓存未命中，本次会顺带把工具链一起编了（多花 20~40 分钟）"
-          STATE="未命中，本次随固件一起编译并缓存"
-        elif [ "$HIT" = "true" ]; then
-          echo "::notice::工具链缓存精确命中（$KEY），tools 和工具链都跳过"
-          STATE="精确命中，tools + 工具链均跳过"
-        else
-          echo "::notice::工具链缓存前缀命中（$MATCHED），非当前版本"
-          STATE="前缀命中 \`$MATCHED\`"
-        fi
-
-        if [ "$TOOLS_STAMP" -gt 0 ]; then
-          echo "✅ tools 完成戳 $TOOLS_STAMP 个 → tools 阶段会被跳过"
-        else
-          echo "::warning::没有 tools 完成戳，本次会重编全部 tools（约 20 分钟）"
-        fi
-        ls /workdir/openwrt/staging_dir/toolchain-*/stamp/.gcc_final_installed 2>/dev/null \
-          && echo "✅ 工具链完成戳已恢复" \
-          || echo "::warning::没找到 .gcc_final_installed，工具链可能会重编"
-
-        {
-          echo "### 编译缓存状态"
-          echo ""
-          echo "- 工具链指纹：\`${{ steps.tc.outputs.fingerprint }}\`"
-          echo "- 工具链 (\`$KEY\`)：$STATE（tools 完成戳 ${TOOLS_STAMP} 个）"
-          echo "- hostpkg 缓存：\`${{ steps.hostpkg_cache.outputs.cache-matched-key || '未命中' }}\`"
-          echo "- dl 缓存：\`${{ steps.dl_cache.outputs.cache-matched-key || '未命中' }}\`"
-          echo "- ccache 缓存：\`${{ steps.ccache_restore.outputs.cache-matched-key || '未命中' }}\`"
-          echo "- sccache 缓存：\`${{ steps.sccache_restore.outputs.cache-matched-key || '未命中' }}\`"
-        } >> "$GITHUB_STEP_SUMMARY"
-
     - name: Download package
       id: package
       run: |
@@ -1106,244 +671,79 @@ jobs:
         echo "DEVICE_NAME=_${DN}" >> "$GITHUB_ENV"
         echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> "$GITHUB_ENV"
 
-    - name: Save toolchain cache
-      # 保存条件 = 「key 没有精确存在」（cache-hit != 'true'）。
-      #
-      # ★ 这一条同时覆盖了「前缀命中也要回写」，这正是 v3 迁移能落地的关键：
-      #   restore-keys 兜底到 v2/v1 时 cache-hit 是 'false' —— 虽然恢复了东西，
-      #   但那是旧版内容（戳记只推到「现在」，命中后仍会重编）。
-      #   本次编完必须存一份 v3，之后三个分支才能精确命中。
-      #   反过来说，v3 已精确存在时再存毫无意义（同 key 不可覆盖），
-      #   真要强制重建就升 v4，或者用 Toolchain Builder 的 force_rebuild。
-      #
-      # ⚠ 必须再要求「指纹非空」。
-      #   前面的「强制目标平台与机型」一旦失败，后面的「计算工具链指纹」就是
-      #   skipped，steps.tc.outputs.fingerprint 取不到值 → 展开成空串，
-      #   而这里用的是 always()，于是会存出一个 key 为 `toolchain-` 的空缓存
-      #   （实测 12880 字节、只有目录骨架），把分支的缓存命名空间污染掉。
-      if: >-
-        !cancelled() && env.REUSE_TOOLCHAIN == 'true'
-        && steps.tc.outcome == 'success'
-        && steps.tc.outputs.fingerprint != ''
-        && steps.tc_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        # 与 restore 的 path / key 必须逐项一致（含 build_dir/host）
-        path: |
-          staging_dir/host
-          staging_dir/toolchain-*
-          build_dir/toolchain-*
-          build_dir/host
-        key: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
 
-    - name: Save hostpkg cache
-      if: >-
-        steps.compile.outputs.status == 'success'
-        && env.REUSE_TOOLCHAIN == 'true'
-        && steps.tc.outputs.fingerprint != ''
-        && steps.dlkey.outputs.feeds_hash != ''
-        && steps.dlkey.outputs.hash != ''
-        && steps.hostpkg_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        path: |
-          staging_dir/hostpkg
-          build_dir/hostpkg
-        key: hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${{ steps.dlkey.outputs.feeds_hash }}-${{ steps.dlkey.outputs.hash }}
-
-    - name: Save dl cache
-      if: >-
-        steps.compile.outputs.status == 'success'
-        && steps.dlkey.outputs.hash != ''
-        && steps.dl_cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v5
-      with:
-        path: dl
-        key: dl-${{ steps.dlkey.outputs.hash }}
-
-    - name: Save ccache
-      if: >-
-        !cancelled() && env.ENABLE_CCACHE == 'true'
-        && steps.tc.outcome == 'success'
-        && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')
-      uses: actions/cache/save@v5
-      with:
-        path: .ccache
-        key: ccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-
-    - name: Save sccache
-      if: >-
-        !cancelled() && env.ENABLE_CCACHE == 'true'
-        && env.USE_RUST_PREBUILT == 'true'
-        && steps.tc.outcome == 'success'
-        && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure')
-      uses: actions/cache/save@v5
-      with:
-        path: .sccache
-        key: sccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-
-    - name: Check space usage
-      if: (!cancelled())
+    - name: Verify and collect H10 firmware with SIP
       run: |
-        df -hT
-        du -sh /workdir/openwrt/.ccache /workdir/openwrt/.sccache /workdir/openwrt/dl /workdir/openwrt/staging_dir/host /workdir/openwrt/staging_dir/hostpkg 2>/dev/null || true
-
-    - name: Upload bin directory
-      uses: actions/upload-artifact@main
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
-      with:
-        name: Taurus_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: bin
-
-    - name: Organize files
-      id: organize
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
-      run: |
-        cd bin/targets/*/*
-        rm -rf packages
-        echo "FIRMWARE=$(pwd -P)" >> "$GITHUB_ENV"
-        echo "status=success" >> "$GITHUB_OUTPUT"
-
-    - name: Upload firmware directory
-      uses: actions/upload-artifact@main
-      if: steps.organize.outputs.status == 'success' && !cancelled()
-      with:
-        name: Taurus_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
-        path: ${{ env.FIRMWARE }}
-
-    - name: Generate release tag
-      id: tag
-      if: steps.compile.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
-      run: |
-        echo "release_tag=taurus-$(date +"%Y.%m.%d-%H%M")" >> "$GITHUB_OUTPUT"
+        set -euxo pipefail
+        cd openwrt
+        profile=youhua_pt1500_h10_2p5g
+        out=bin/targets/taurus/generic
+        prefix=immortalwrt-taurus-generic-$profile
+        test -s "$out/$prefix-squashfs-sysupgrade.itb"
+        test -s "$out/$prefix-initramfs-recovery.itb"
+        test -s "$out/$prefix.manifest"
+        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+          grep -E "^$p[[:space:]]" "$out/$prefix.manifest"
+        done
+        grep -Fx 'CONFIG_TARGET_DEVICE_taurus_generic_DEVICE_youhua_pt1500_h10_2p5g=y' .config
+        grep -Fx 'CONFIG_PACKAGE_rtl9617c-fxs-sip=y' .config
+        mkdir -p "$GITHUB_WORKSPACE/pt1500-h10-sip"
+        dest="$GITHUB_WORKSPACE/pt1500-h10-sip"
+        cp "$out/$prefix-squashfs-sysupgrade.itb" "$out/$prefix-initramfs-recovery.itb" "$out/$prefix.manifest" "$out/config.buildinfo" "$out/feeds.buildinfo" "$out/profiles.json" "$out/version.buildinfo" "$dest/"
+        cp .config "$dest/firmware.config"
         {
-          echo "Realtek Taurus ImmortalWrt ${SOC} / ${PROFILE}"
-          echo ""
-          echo "- 源码: ${SOURCE}@${REPO_BRANCH}"
-          echo "- SoC: \`${SOC}\`"
-          echo "- 机型: \`${PROFILE}\`"
-          echo "- 构建: $(date +'%Y-%m-%d %H:%M:%S %Z')"
-        } > release.txt
-        echo "status=success" >> "$GITHUB_OUTPUT"
-
-    - name: Upload firmware to release
-      uses: softprops/action-gh-release@master
-      if: steps.tag.outputs.status == 'success' && !cancelled()
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          echo "immortalwrt $(git rev-parse HEAD)"
+          echo "upstream-base 0d78d9f6bc34356bd9387fb9bc8a23845d0d7b03"
+          echo "packages $(git -C feeds/rtl9617c rev-parse HEAD)"
+          echo "fxs $(git -C feeds/rtl9617c/rtl9617c-fxs rev-parse HEAD)"
+          echo "toys $(git -C feeds/rtl9617c_toys rev-parse HEAD)"
+          git -C feeds/rtl9617c submodule status --recursive
+        } > "$dest/sources.txt"
+        cd "$dest"
+        sha256sum -- * > ../SHA256SUMS
+        mv ../SHA256SUMS .
+        sha256sum -c SHA256SUMS
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        tag_name: ${{ steps.tag.outputs.release_tag }}
-        body_path: release.txt
-        files: ${{ env.FIRMWARE }}/*
+        name: PT1500-H10-SIP
+        path: pt1500-h10-sip
+        if-no-files-found: error
+        retention-days: 30
 
-    - name: Delete workflow runs
-      if: (!cancelled())
-      uses: Mattraks/delete-workflow-runs@main
-      with:
-        retain_days: 0
-        keep_minimum_runs: 2
+  publish:
+    needs: build
+    if: github.repository == 'tomjieshuo/rtl9617c-immortalwrt'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: pt1500-h10-sip-${{ github.run_number }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PT1500-H10-SIP
+          path: bundle
+      - name: Verify and publish
+        run: |
+          set -euxo pipefail
+          cd bundle
+          sha256sum -c SHA256SUMS
+          manifest=immortalwrt-taurus-generic-youhua_pt1500_h10_2p5g.manifest
+          for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+            grep -E "^$p[[:space:]]" "$manifest"
+          done
+          zip -q -r ../PT1500-H10-SIP-firmware.zip .
+          cd ..
+          sha256sum PT1500-H10-SIP-firmware.zip > PT1500-H10-SIP-firmware.zip.sha256
+          cat > release-notes.md <<'EOF'
+          Youhua PT1500-H10 2.5G (RTL9617C) only. ImmortalWrt Linux 6.18.
 
-    # 原来用 dev-drprasad/delete-older-releases@master，但它的 action.yml
-    # 至今还是 `using: node20` → 每次发版都吃一条 Node 20 弃用警告。
-    # 上游长期没跟进，改成 runner 自带的 gh CLI，行为等价：
-    #   keep_latest: 3  → 只留最新 3 个
-    #   delete_tags: true → --cleanup-tag 连 tag 一起删
-    - name: Remove old Releases
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        echo "现有 release："
-        gh release list --limit 100
-        # 落文件再 while read：管道会进子 shell；且 `[ -z "$x" ] && continue`
-        # 在 bash -e 下整条返回 1 会直接杀脚本，必须写成 if。
-        gh release list --limit 100 --json tagName,createdAt \
-          --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' > /tmp/old-tags.txt
-        while IFS= read -r tag; do
-          if [ -z "$tag" ]; then
-            continue
-          fi
-          echo "删除旧 release: $tag"
-          gh release delete "$tag" --yes --cleanup-tag || echo "警告：$tag 删除失败，跳过"
-        done < /tmp/old-tags.txt
+          Integrated native FXS, SIP (fxs-sipd), H.248 and LuCI telephony. Only one voice service may be enabled at a time. SIP supports IPv4 UDP, G.711 and Digest MD5; not TLS/SRTP/IMS AKA.
 
-    - name: Prune old Actions caches
-      # 仅在编译成功（新缓存已保存完毕）后执行清理，避免失败/取消任务误删现有缓存
-      if: steps.compile.outputs.status == 'success'
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        CUR_TC_KEY: toolchain-v4-${{ steps.tc.outputs.fingerprint }}
-        CUR_HOSTPKG_KEY: hostpkg-v2-${{ steps.tc.outputs.fingerprint }}-${{ steps.dlkey.outputs.feeds_hash }}-${{ steps.dlkey.outputs.hash }}
-        CUR_DL_KEY: dl-${{ steps.dlkey.outputs.hash }}
-        CUR_CCACHE_KEY: ccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-        CUR_SCCACHE_KEY: sccache-v1-${{ env.PROFILE }}-${{ github.run_id }}
-      run: |
-        if ! gh api "repos/${{ github.repository }}/actions/caches?per_page=100" > /tmp/actions-caches.json; then
-          echo "警告：读取 Actions 缓存列表失败，跳过自动清理"
-          exit 0
-        fi
-        echo "当前 Actions 缓存列表："
-        jq -r '.actions_caches | sort_by(.last_accessed_at // .created_at) | reverse | .[] | "\(.id)\t\((.size_in_bytes/1048576)|floor)MB\t\(.last_accessed_at // .created_at)\t\(.key)"' /tmp/actions-caches.json || true
-
-        # 第 1 层：按前缀保留配额（按最近访问时间排序，不互删多机型/多配置缓存）
-        #   - 当前机型的滚动 run_id 缓存（ccache / sccache）：保留最新 1 条
-        #   - 共享 / 多配置缓存：toolchain-v4 留 2 条、hostpkg-v2 留 3 条、dl- 留 2 条
-        DELETED_IDS=""
-        prune_prefix() {
-          local prefix="$1"
-          local keep="$2"
-          jq -r --arg p "$prefix" --argjson k "$keep" \
-            '.actions_caches | map(select(.key | startswith($p))) | sort_by(.last_accessed_at // .created_at) | reverse | .[$k:] | .[].id' \
-            /tmp/actions-caches.json > /tmp/old-caches.txt || true
-          while IFS= read -r cid; do
-            if [ -z "$cid" ]; then
-              continue
-            fi
-            echo "按前缀配额清理旧缓存 id=${cid} (prefix=${prefix}, keep=${keep})"
-            if gh api -X DELETE "repos/${{ github.repository }}/actions/caches/${cid}"; then
-              DELETED_IDS="${DELETED_IDS} ${cid}"
-            else
-              echo "警告：删除缓存 id=${cid} 失败，跳过"
-            fi
-          done < /tmp/old-caches.txt
-        }
-
-        prune_prefix "ccache-v1-${PROFILE}-" 1
-        prune_prefix "sccache-v1-${PROFILE}-" 1
-        prune_prefix "toolchain-v4-" 2
-        prune_prefix "hostpkg-v2-" 3
-        prune_prefix "dl-" 2
-
-        # 第 2 层：总容量水位兜底（阈值 8 GiB，给下轮新缓存留足 ~2 GiB 缓冲，防触发 GitHub 10 GiB 驱逐误杀 toolchain-v4）
-        # 优先保护最新 1 条 toolchain-v4- 及本轮使用的缓存，对其余缓存按 last_accessed_at 从最旧起逐条淘汰。
-        LIMIT_BYTES=$((8 * 1024 * 1024 * 1024))
-        jq -r \
-          --arg del "$DELETED_IDS" \
-          --argjson limit "$LIMIT_BYTES" \
-          --arg k1 "$CUR_TC_KEY" --arg k2 "$CUR_HOSTPKG_KEY" --arg k3 "$CUR_DL_KEY" \
-          --arg k4 "$CUR_CCACHE_KEY" --arg k5 "$CUR_SCCACHE_KEY" '
-          ($del | split(" ") | map(select(length > 0) | tonumber)) as $deleted
-          | (.actions_caches | map(select(.id as $id | ($deleted | index($id)) == null))) as $rem
-          | ($rem | map(select(.key | startswith("toolchain-v4-"))) | sort_by(.last_accessed_at // .created_at) | reverse | (.[0] // {}).id) as $keep_tc_id
-          | ([$k1,$k2,$k3,$k4,$k5] | map(select(length > 0))) as $protected_keys
-          | ($rem | map(.size_in_bytes) | add // 0) as $total
-          | if $total <= $limit then empty else
-              ($rem
-                | map(select(.id != $keep_tc_id and (.key as $k | ($protected_keys | index($k)) == null)))
-                | sort_by(.last_accessed_at // .created_at)) as $cands
-              | reduce $cands[] as $c ({rem_bytes: $total, evict: []};
-                  if .rem_bytes > $limit then
-                    {rem_bytes: (.rem_bytes - $c.size_in_bytes), evict: (.evict + [$c])}
-                  else . end)
-              | .evict[]
-              | "\(.id)\t\((.size_in_bytes/1048576)|floor)MB\t\(.key)"
-            end
-        ' /tmp/actions-caches.json > /tmp/evict-caches.txt || true
-
-        while IFS=$'\t' read -r cid sz ckey; do
-          if [ -z "$cid" ]; then
-            continue
-          fi
-          echo "超 8 GiB 水位淘汰最久未用缓存 id=${cid} (${sz}) key=${ckey}"
-          gh api -X DELETE "repos/${{ github.repository }}/actions/caches/${cid}" || echo "警告：删除缓存 id=${cid} 失败，跳过"
-        done < /tmp/evict-caches.txt
+          The ZIP includes sysupgrade, initramfs recovery, exact build config, firmware manifest and sources, and SHA256SUMS. No device-specific factory calibration is included. The build is not hardware-tested; confirm board and flash layout and back up stock data first.
+          EOF
+          printf '\nBuild: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release-notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "PT1500-H10 | SIP + H.248 | ImmortalWrt 6.18" --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256

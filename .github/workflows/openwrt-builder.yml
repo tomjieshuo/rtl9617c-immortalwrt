@@ -2,6 +2,9 @@
 name: PT1500-H10 SIP firmware
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/openwrt-builder.yml']
 
 env:
   BUILD_ROOT: /workdir
@@ -38,6 +41,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Restore H10 bridge multiwan and client statistics'
     # ponwrt 走 ImmortalWrt 主线（内核 6.18），用 24.04 而非模板默认的 22.04：
     # 22.04 的 gcc-11 / python3.10 编 6.18 内核与新版 host 工具时会踩坑
     runs-on: ubuntu-24.04
@@ -223,14 +227,14 @@ jobs:
         OPT_RTL9617C_QOS_V2: ${{ github.event.inputs.rtl9617c_qos_v2 || 'true' }}
         OPT_RTL9617C_QOS_V1: ${{ github.event.inputs.rtl9617c_qos_v1 || 'false' }}
         OPT_RTL9617C_IPTV_V2: ${{ github.event.inputs.rtl9617c_iptv_v2 || 'true' }}
-        OPT_RTL9617C_MULTIWAN: ${{ github.event.inputs.rtl9617c_multiwan || 'false' }}
+        OPT_RTL9617C_MULTIWAN: 'true'
         OPT_RTL9617C_STATUS_TEMP: ${{ github.event.inputs.rtl9617c_status_temp || 'true' }}
         OPT_OPENCLASH: ${{ github.event.inputs.openclash || 'false' }}
         OPT_PASSWALL2: ${{ github.event.inputs.passwall2 || 'false' }}
         OPT_MOSDNS: ${{ github.event.inputs.mosdns || 'false' }}
         OPT_LUCKY: ${{ github.event.inputs.lucky || 'false' }}
         OPT_WIREGUARD: ${{ github.event.inputs.wireguard || 'false' }}
-        EXTRA_PACKAGES: ''
+        EXTRA_PACKAGES: 'luci-app-rtl9617c-pon-bridge luci-app-rtl9617c-client-stats'
         OPTIONAL_PACKAGES_FILE: ${{ runner.temp }}/optional-packages.txt
       run: |
         cd openwrt
@@ -613,7 +617,7 @@ jobs:
         grep -Fx 'CONFIG_TARGET_DEVICE_taurus_generic_DEVICE_youhua_pt1500_h10_2p5g=y' .config
         grep -Fx 'CONFIG_TARGET_PER_DEVICE_ROOTFS=y' .config
         grep -F 'rtl9617c-fxs-h248 rtl9617c-fxs-sip luci-app-rtl9617c-fxs' target/linux/taurus/image/Makefile
-        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs luci-app-rtl9617c-pon-bridge luci-app-rtl9617c-multiwan luci-i18n-rtl9617c-multiwan-zh-cn rtl9617c-mwan-tcn kmod-macvlan luci-app-rtl9617c-client-stats luci-app-rtl9617c-pon luci-app-rtl9617c-pe luci-app-rtl9617c-qos-v2 luci-app-rtl9617c-iptv-v2 luci-app-rtl9617c-status-temp; do
           grep -E "^CONFIG_PACKAGE_${p}=[ym]$" .config
         done
 
@@ -732,9 +736,9 @@ jobs:
         unsquashfs -ls "$verify_dir/rootfs.squashfs" > "$verify_dir/files.txt"
         grep -E '/rtl9617c-fxs\.ko(\.(gz|xz|zst))?$' "$verify_dir/files.txt"
         test -s "$out/$prefix.manifest"
-        echo 'Voice packages from the actual H10 squashfs:'
+        echo 'Requested feature packages from the actual H10 squashfs:'
         grep -iE 'fxs|sound-core' "$out/$prefix.manifest" || true
-        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+        for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs luci-app-rtl9617c-pon-bridge luci-app-rtl9617c-multiwan luci-i18n-rtl9617c-multiwan-zh-cn rtl9617c-mwan-tcn kmod-macvlan luci-app-rtl9617c-client-stats luci-app-rtl9617c-pon luci-app-rtl9617c-pe luci-app-rtl9617c-qos-v2 luci-app-rtl9617c-iptv-v2 luci-app-rtl9617c-status-temp; do
           grep -E "^$p[[:space:]]" "$out/$prefix.manifest"
         done
         grep -Fx 'CONFIG_TARGET_DEVICE_taurus_generic_DEVICE_youhua_pt1500_h10_2p5g=y' .config
@@ -798,7 +802,7 @@ jobs:
           cd bundle
           sha256sum -c SHA256SUMS
           manifest=immortalwrt-taurus-generic-youhua_pt1500_h10_2p5g.manifest
-          for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs; do
+          for p in kmod-rtl9617c-fxs rtl9617c-fxs-tools rtl9617c-fxs-sip rtl9617c-fxs-h248 luci-app-rtl9617c-fxs luci-app-rtl9617c-pon-bridge luci-app-rtl9617c-multiwan luci-i18n-rtl9617c-multiwan-zh-cn rtl9617c-mwan-tcn kmod-macvlan luci-app-rtl9617c-client-stats luci-app-rtl9617c-pon luci-app-rtl9617c-pe luci-app-rtl9617c-qos-v2 luci-app-rtl9617c-iptv-v2 luci-app-rtl9617c-status-temp; do
             grep -E "^$p[[:space:]]" "$manifest"
           done
           zip -q -r ../PT1500-H10-SIP-firmware.zip .
@@ -807,9 +811,9 @@ jobs:
           cat > release-notes.md <<'EOF'
           Youhua PT1500-H10 2.5G (RTL9617C) only. ImmortalWrt Linux 6.18.
 
-          Integrated native FXS, SIP (fxs-sipd), H.248 and LuCI telephony. Only one voice service may be enabled at a time. SIP supports IPv4 UDP, G.711 and Digest MD5; not TLS/SRTP/IMS AKA.
+          Integrated native FXS, SIP (fxs-sipd), H.248 and LuCI telephony. Restored PON hardware bridge assistant, Multi-WAN service manager, and client statistics. Do not enable both the bridge assistant and Multi-WAN to manage the same bridge. Only one voice service may be enabled at a time. SIP supports IPv4 UDP, G.711 and Digest MD5; not TLS/SRTP/IMS AKA.
 
           The ZIP includes sysupgrade, initramfs recovery, exact build config, firmware manifest and sources, and SHA256SUMS. No device-specific factory calibration is included. The build is not hardware-tested; confirm board and flash layout and back up stock data first.
           EOF
           printf '\nBuild: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> release-notes.md
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "PT1500-H10 | SIP + H.248 | ImmortalWrt 6.18" --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --title "PT1500-H10 | SIP + H.248 + PON bridge + Multi-WAN | ImmortalWrt 6.18" --notes-file release-notes.md PT1500-H10-SIP-firmware.zip PT1500-H10-SIP-firmware.zip.sha256

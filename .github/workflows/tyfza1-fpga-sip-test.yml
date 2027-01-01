@@ -6,6 +6,11 @@ on:
     branches: [master]
     paths: ['.github/workflows/tyfza1-fpga-sip-test.yml']
 
+# Serialize retry runs for this specific model; do not cancel an active build.
+concurrency:
+  group: tyfza1-fpga-sip-test-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   BUILD_ROOT: /workdir
   # 当前源码仓库与触发本次构建的分支（仅用于日志 / Release 说明）
